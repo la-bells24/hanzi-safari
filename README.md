@@ -10,6 +10,10 @@ Join Lin the panda to learn 28 simplified Chinese characters. Listen to Mandarin
 2. Follow the trail through seven lands. Each of the 35 stops has a short activity.
 3. Open **My book** to practise the characters you have learned. Collect 21 prizes to dress up Lin along the way.
 
+In **Feed Lin**, tap a picture or drag it to Lin. When tracing, follow the line from the big dot to the ring, or tap **Help me** to see the stroke.
+
+Tap **Pause** to take a break. Switching tabs also pauses the activity. Turn **Motion** off in Settings or while paused to skip animations. The game remembers your choice and follows your device’s reduced motion setting.
+
 Up to six players can use the same browser. Progress is saved on the device. Players who used the [original Chinese game](https://la-bells24.github.io/huroof-safari/chinese/) can continue here in the same browser.
 
 ## Run locally

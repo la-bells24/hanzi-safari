@@ -17,7 +17,7 @@
 <body>
   <main id="home" class="screen">
     <picture class="backdrop">
-      <source media="(max-aspect-ratio: 4/5)" srcset="assets/portrait.webp">
+      <source media="(max-aspect-ratio: 4/5), (max-width: 470px)" srcset="assets/portrait.webp">
       <img src="assets/valley.webp" alt="" fetchpriority="high">
     </picture>
     <header class="toolbar">
@@ -29,13 +29,13 @@
     </header>
     <div class="title-stage">
       <div class="welcome">
-        <h1><img class="logo" src="assets/logo.webp" alt="Hanzi Safari" fetchpriority="high"></h1>
-        <div class="ribbon"><span>Learn Chinese with Lin</span></div>
+        <h1><img class="logo" src="assets/logo.webp" width="1536" height="1024" alt="Hanzi Safari" fetchpriority="high"></h1>
+        <div class="ribbon"><span>Learn Chinese with Lin</span><small>Listen, match and trace</small></div>
         <button id="start" class="go"><span data-icon="play"></span><span id="start-label">Play</span></button>
       </div>
       <div class="mascot">
-        <button class="panda" id="home-lin" aria-label="Say hello to Lin the panda"><img src="assets/lin.webp" alt="" fetchpriority="high"></button>
-        <div class="floating-tiles" aria-label="Try a character"></div>
+        <button class="panda" id="home-lin" aria-label="Say hello to Lin the panda"><img src="assets/lin.webp" width="1254" height="1254" alt="" fetchpriority="high"></button>
+        <div class="floating-tiles" role="group" aria-label="Try a character"></div>
         <span id="hello" role="status"></span>
       </div>
     </div>
@@ -57,8 +57,9 @@
       <div class="map-heading">
         <button class="round arrow" id="prev-land" aria-label="Previous land" data-icon="left"></button>
         <div class="land-title">
-          <button id="land-list" aria-label="Choose a land">
+          <button id="land-list" aria-haspopup="dialog">
             <span id="land-count"></span><strong id="land-title"></strong>
+            <span class="sr-only">Choose a land</span>
           </button>
           <div id="land-chars"></div>
         </div>
@@ -87,14 +88,18 @@
         <h1 id="play-title"></h1>
         <div id="progress-dots" role="img" aria-label="Activity progress"></div>
       </div>
-      <button class="round" data-act="sound" id="play-sound" aria-label="Sound" aria-pressed="true"></button>
+      <div class="tools">
+        <button class="round" id="pause" data-icon="pause" aria-label="Pause game" aria-haspopup="dialog"></button>
+        <button class="round" data-act="sound" id="play-sound" aria-label="Sound" aria-pressed="true"></button>
+      </div>
     </header>
     <div id="arena"></div>
     <footer class="coach">
       <div id="coach-lin" aria-hidden="true"></div>
-      <button id="repeat">
+      <button id="repeat" aria-labelledby="speech-text repeat-label">
         <span class="hear" data-icon="sound"></span>
-        <span id="speech-text" aria-live="polite"></span>
+        <span id="speech-text" role="status"></span>
+        <span class="sr-only" id="repeat-label">Listen again</span>
       </button>
     </footer>
   </main>

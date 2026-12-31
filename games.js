@@ -21,15 +21,36 @@ class Activity {
     }
   }
   later(fn, ms) {
-    const timer = setTimeout(() => {
-      this.timers.delete(timer);
-      if (session === this) fn();
-    }, ms);
+    const timer = {remaining:ms, fn};
     this.timers.add(timer);
+    if (!gamePaused()) this.schedule(timer);
+  }
+  schedule(timer) {
+    timer.start = performance.now();
+    timer.id = setTimeout(() => {
+      if (gamePaused()) { this.pause(); return; }
+      this.timers.delete(timer);
+      if (session === this) timer.fn();
+    }, timer.remaining);
+  }
+  pause() {
+    this.cancelGesture?.();
+    for (const timer of this.timers) {
+      if (timer.id == null) continue;
+      clearTimeout(timer.id);
+      timer.id = null;
+      timer.remaining = Math.max(0, timer.remaining - (performance.now() - timer.start));
+    }
+  }
+  resume() {
+    for (const timer of this.timers) {
+      if (timer.id == null) this.schedule(timer);
+    }
   }
   stopTurn() {
     this.controller.abort();
-    this.timers.forEach(timer => clearTimeout(timer));
+    this.cancelGesture = null;
+    this.timers.forEach(timer => clearTimeout(timer.id));
     this.timers.clear();
     this.repeat = this.hint = () => {};
     this.target = null;
@@ -138,6 +159,7 @@ function meetGame(run) {
 function clue(run) {
   return `<button class="clue" data-voice="${run.target.id}">
     ${icon('sound')}${picture(run.target)}${pinyin(run.target)}<span class="hint-slot"></span>
+    <span class="sr-only">${run.target.meaning}. Listen again</span>
   </button>`;
 }
 function giveHint(run) {
@@ -156,34 +178,44 @@ function connectChoices(run, success) {
 function listenGame(run) {
   run.arena.innerHTML = `${clue(run)}
     <div class="bubble-field">${options(run).map(item =>
-      `<button class="bubble" data-choice="${item.id}" aria-label="${item.char}">${glyph(item)}</button>`
+      `<button class="bubble" data-choice="${item.id}">${glyph(item)}</button>`
     ).join('')}</div>`;
   connectChoices(run, () => giveHint(run));
-  run.prompt('Pop the bubble that matches the sound.',run.target);
+  run.prompt('Pop the bubble that matches the clue.',run.target);
+}
+
+// A fast single-finger flick can suppress the next tap in Chrome. Keep the drag
+// local to its control, leaving two-finger zoom and normal scrolling elsewhere.
+function keepDragLocal(event) {
+  if (event.touches.length === 1 && event.cancelable && event.currentTarget.matches('.held, .drawing')) {
+    event.preventDefault();
+  }
 }
 
 function feedGame(run) {
   const target = run.target;
   run.arena.innerHTML = `<div class="feed-lin">${panda()}
-    <button class="order" data-voice="${target.id}" aria-label="Listen again">${glyph(target)}${pinyin(target)}</button></div>
+    <button class="order" data-voice="${target.id}">${glyph(target)}${pinyin(target)}${icon('sound')}</button></div>
     <div class="tray">${options(run).map(item =>
       `<button class="snack" data-choice="${item.id}">${picture(item)}<small>${item.meaning}</small></button>`
     ).join('')}</div>`;
   const lin = $('.feed-lin .panda');
-  run.prompt('Give Lin the matching picture.',target);
+  run.prompt('Tap a matching picture or drag it to Lin.',target);
   connectChoices(run, btn => {
     const a = btn.getBoundingClientRect(), b = lin.getBoundingClientRect();
-    if (!calm()) btn.animate([{transform:'none'},{transform:`translate(${b.left+b.width*.46-a.left-a.width/2}px,${b.top+b.height*.41-a.top-a.height/2}px) scale(.2)`,opacity:0}],
-      {duration:440,fill:'forwards',easing:'ease-in'});
+    animateEffect(btn, [{transform:'none'},{transform:`translate(${b.left+b.width*.46-a.left-a.width/2}px,${b.top+b.height*.41-a.top-a.height/2}px) scale(.2)`,opacity:0}],
+      {duration:440,fill:'forwards',easing:'ease-in'}, null, run.controller.signal);
     run.later(() => pop(lin),350);
   });
   // Tap and keyboard selection are equivalent to a successful drop.
   for (const btn of $$('.snack')) {
+    btn.addEventListener('touchmove', keepDragLocal, {passive:false});
     let dragging = null, suppress = false;
     btn.onpointerdown = e => {
-      if (!e.isPrimary || e.button !== 0 || run.locked) return;
+      if (!e.isPrimary || e.button !== 0 || run.locked || run.cancelGesture) return;
       suppress = false;
       dragging = e;
+      run.cancelGesture = () => drop({pointerId:e.pointerId, type:'pointercancel'});
       btn.setPointerCapture(e.pointerId);
     };
     btn.onpointermove = e => {
@@ -200,8 +232,15 @@ function feedGame(run) {
       btn.classList.remove('held');
       btn.style.translate = '';
       dragging = null;
+      run.cancelGesture = null;
+      if (e.type !== 'pointerup') {
+        suppress = true;
+        if (btn.hasPointerCapture(e.pointerId)) btn.releasePointerCapture(e.pointerId);
+        return;
+      }
+      if (!suppress) return;
       const b = lin.getBoundingClientRect();
-      if (suppress && e.type === 'pointerup' && e.clientX > b.left-10 && e.clientX < b.right+10 &&
+      if (e.clientX > b.left-10 && e.clientX < b.right+10 &&
           e.clientY > b.top-10 && e.clientY < b.bottom+10) btn.click();
     };
     btn.onpointerup = btn.onpointercancel = btn.onlostpointercapture = drop;
@@ -320,10 +359,11 @@ function trainGame(run) {
   const item = run.target;
   const word = [...item.word];
   const blank = word.indexOf(item.char);
-  run.arena.innerHTML = `<button class="clue" data-voice="${item.id}" aria-label="Hear the missing character">
+  run.arena.innerHTML = `<button class="clue" data-voice="${item.id}">
     ${icon('sound')}<span class="pinyin" lang="zh-Latn">${item.reading}</span><small>${item.example}</small><span class="hint-slot"></span>
+    <span class="sr-only">Hear the missing character</span>
   </button>
-  <div class="train">${word.map((c,i) =>
+  <div class="cars">${word.map((c,i) =>
     `<div class="wagon${i === blank ? ' gap' : ''}"><span class="hanzi" lang="zh-Hans">${i === blank ? '?' : c}</span></div>`
   ).join('')}${sprite('train')}</div>
   <div class="tickets">${options(run).map(choice =>
@@ -332,7 +372,7 @@ function trainGame(run) {
   connectChoices(run, () => {
     $('.gap .hanzi').textContent = item.char;
     $('.gap').classList.add('complete');
-    $('.train').classList.add('depart');
+    $('.cars').classList.add('depart');
   });
   run.prompt('Which sound fills the empty car?',item);
 }
@@ -356,15 +396,16 @@ function traceGame(run) {
       <button data-voice="${item.id}" class="ink-label">
         ${glyph(item)}<span>${pinyin(item)}<small>${item.meaning}</small></span>${icon('sound')}
       </button>
-      <div class="stroke-n" aria-live="polite"></div>
-      <button type="button" class="soft trace-help">${sprite('trace')} Help me</button>
+      <div class="stroke-n" id="stroke-count" role="status"></div>
+      <button type="button" class="soft trace-help" aria-describedby="stroke-count">${sprite('trace')} Help me</button>
     </div>`;
   const board = $('.trace-board'), paper = $('.paper-space'), guide = $('.guide');
+  board.addEventListener('touchmove', keepDragLocal, {passive:false});
   const help = $('.trace-help'), outlines = $$('.outline');
   let length, path, painted;
   function paint(n) {
     distance = Math.min(n,length);
-    painted.setAttribute('stroke-dasharray', `${distance} ${length + 2}`);
+    painted.style.strokeDashoffset = `${length - distance}px`;
     painted.setAttribute('opacity',distance > 0 ? '1' : '0');
   }
   function prepare() {
@@ -380,11 +421,13 @@ function traceGame(run) {
       <g clip-path="url(#ink-mask)"><path class="brush" d="${d}" opacity="0"/></g>
       <circle class="end-mark" cx="${end[0]}" cy="${end[1]}" r="22"/>
       <circle class="start-mark" cx="${start[0]}" cy="${start[1]}" r="38"/>
-      ${calm() ? '' : `<circle class="pointer-guide" r="25"><animateMotion dur="2.6s" repeatCount="indefinite"
-        path="${d}" keyPoints="0;0;1;1" keyTimes="0;.14;.75;1" calcMode="linear"/></circle>`}`;
+      <circle class="pointer-guide" r="25"/>`;
+    // Use the same path as the pen. CSS pauses this guide with the rest of the lesson.
+    $('.pointer-guide', guide).style.offsetPath = `path("${d}")`;
     path = $('.median');
     length = path.getTotalLength();
     painted = $('.brush');
+    painted.setAttribute('stroke-dasharray', `${length} ${length + 2}`);
     paint(0);
   }
   function completeStroke() {
@@ -442,16 +485,15 @@ function traceGame(run) {
       active = null;
       board.classList.remove('drawing');
       paint(0);
-      run.prompt('Start at the orange dot and follow the line.',item,false);
+      run.prompt('Start at the big dot and follow the line.',item,false);
     }
   }
   board.onpointerdown = e => {
     if (!e.isPrimary || e.button !== 0 || active !== null || run.locked || guiding) return;
-    e.preventDefault();
     const p = position(e);
     if (apart(p,path.getPointAtLength(0)) > clamp(42000 / board.clientWidth,80,130)) {
       pop(board,'shake');
-      run.prompt('Start at the orange dot.',item,false);
+      run.prompt('Start at the big dot.',item,false);
       return;
     }
     active = e.pointerId;
@@ -462,6 +504,12 @@ function traceGame(run) {
   };
   board.onpointermove = move;
   board.onpointercancel = board.onlostpointercapture = board.onpointerup = release;
+  run.cancelGesture = () => {
+    if (active === null) return;
+    const pointerId = active;
+    release({pointerId, type:'pointercancel'});
+    if (board.hasPointerCapture(pointerId)) board.releasePointerCapture(pointerId);
+  };
 
   // An accessible, animated way through each stroke. This never awards an answer score.
   help.onclick = () => {
@@ -469,17 +517,13 @@ function traceGame(run) {
     guiding = true;
     board.classList.add('drawing');
     if (calm()) { completeStroke(); return; }
-    const start = performance.now(), ms = clamp(length*1.3,370,1150);
-    const animate = () => {
-      const t = (performance.now()-start)/ms;
-      if (t >= 1) { completeStroke(); return; }
-      paint(t*length);
-      run.later(animate,16);
-    };
-    animate();
+    painted.setAttribute('opacity','1');
+    animateEffect(painted, {strokeDashoffset:[`${length}px`, '0px']},
+      {duration:clamp(length*1.3,370,1150), easing:'linear', fill:'forwards'},
+      () => run.later(completeStroke,0), run.controller.signal);
   };
   prepare();
-  run.prompt('Trace from the orange dot to the white dot.',item);
+  run.prompt('Trace from the big dot to the ring.',item);
 }
 const ACTIVITIES = {
   meet: meetGame, listen: listenGame, match: matchGame, feed: feedGame,

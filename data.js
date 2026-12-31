@@ -88,7 +88,8 @@ const prizeFor = stop => [1, 3, 4].indexOf(stop);
 const $ = (query, root = document) => root.querySelector(query);
 const $$ = (query, root = document) => [...root.querySelectorAll(query)];
 const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
-const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const calm = () => reducedMotion.matches || !state.motion;
 const escaped = value => String(value).replace(/[&<>"']/g, mark => `&#${mark.charCodeAt(0)};`);
 function shuffled(items) {
   const list = [...items];
@@ -108,7 +109,7 @@ const makePlayer = (face = 1, name = '') => ({
 const keyFor = (land, stop) => `${land}-${stop}`;
 
 function loadGame() {
-  const game = { players: [], active: 0, sound: true };
+  const game = { players: [], active: 0, sound: true, motion: true };
   try {
     const saved = JSON.parse(localStorage.getItem(SAVE_KEY));
     if (!saved || !Array.isArray(saved.players)) throw Error('New game');
@@ -135,6 +136,7 @@ function loadGame() {
     }
     if (Number.isInteger(saved.active) && game.players[saved.active]) game.active = saved.active;
     game.sound = saved.sound !== false;
+    game.motion = saved.motion !== false;
   } catch { /* First visit, disabled storage or malformed save. */ }
   if (!game.players.length) game.players.push(makePlayer());
   return game;

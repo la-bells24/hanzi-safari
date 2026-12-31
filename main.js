@@ -3,16 +3,50 @@
 let landIndex = 0;
 let session = null;
 let helloTimer;
+let gateTimer;
 const sheet = $('#sheet');
 const sheetBody = $('#sheet-body');
+
+// A tab switch and the pause menu can overlap. Only resume after both clear.
+const gamePaused = () => document.hidden || sheet.open;
+function syncPlayback() {
+  const paused = gamePaused();
+  document.documentElement.classList.toggle('paused', paused);
+  document.documentElement.classList.toggle('still', calm());
+  if (document.hidden) {
+    clearGate();
+    hush();
+  }
+  if (paused) session?.pause();
+  else session?.resume();
+  animations.forEach(syncEffect);
+  // CSS transitions (card flips and bamboo covers) ignore animation-play-state.
+  if (session) {
+    for (const effect of session.arena.getAnimations({subtree:true})) {
+      if ('transitionProperty' in effect) syncEffect(effect);
+    }
+  }
+  const control = $('#motion-setting');
+  if (control) {
+    control.disabled = reducedMotion.matches;
+    control.setAttribute('aria-pressed', String(!calm()));
+    $('b',control).textContent = reducedMotion.matches ? 'Off on device' : calm() ? 'Off' : 'On';
+  }
+}
+document.addEventListener('visibilitychange', syncPlayback);
+reducedMotion.addEventListener('change', syncPlayback);
+sheet.addEventListener('close', syncPlayback);
+syncPlayback();
 
 function setScreen(name) {
   clearTimeout(helloTimer);
   $('#hello').replaceChildren();
-  if (sheet.open) sheet.close();
   if (session) session.stop();
   session = null;
-  hush();
+  for (const animation of animations) animation.cancel();
+  animations.clear();
+  if (sheet.open) closeSheet();
+  else hush();
   $('#celebration').replaceChildren();
   $$('.screen').forEach(section => { section.hidden = section.id !== name; });
   if (name !== 'play') $('#arena').replaceChildren();
@@ -44,6 +78,7 @@ function homeMessage(item) {
 }
 
 function setupHome() {
+  $('.title-stage').addEventListener('click', () => $('#home').classList.add('exploring'), {once:true});
   $$('[data-icon]').forEach(el => { el.innerHTML = icon(el.dataset.icon); });
   $('.floating-tiles').innerHTML = HANZI.slice(0,3).map(item =>
     `<button class="talisman" data-sample="${item.id}" aria-label="${item.char}, ${item.pinyin}, ${item.meaning}">${ink(item)}</button>`
@@ -66,7 +101,7 @@ setupHome();
 function scenery(el, land) {
   el.style.setProperty('--scene', `url("assets/${LANDS[land].art}.webp")`);
 }
-const portraitMap = matchMedia('(max-aspect-ratio: 9/10)');
+const portraitMap = matchMedia('(max-aspect-ratio: 9/10), (max-width: 470px)');
 function drawTrail() {
   const stops = LANDS[landIndex].stops;
   const current = firstStop(landIndex);
@@ -102,7 +137,6 @@ function drawLand() {
   $('#next-land').disabled = landIndex === LANDS.length - 1;
   $('#land-count').textContent = `Land ${landIndex + 1} of ${LANDS.length}`;
   $('#land-title').textContent = land.name;
-  $('#land-list').setAttribute('aria-label', `${land.name}. Choose a land`);
   $('#land-chars').innerHTML = landChars(landIndex).map(item => miniCard(item, isDone(landIndex,0))).join('');
   drawTrail();
   const go = $('#next-button');
@@ -156,6 +190,11 @@ function startActivity(game, items, stop = null) {
   run.begin();
 }
 $('#leave').onclick = () => showMap();
+$('#pause').onclick = () => {
+  dialog('Game paused', `<div class="settings-list">${motionControl()}</div>
+    <div class="actions"><button class="go" id="resume">${icon('play')} Resume</button></div>`, 'compact', '#resume');
+  $('#resume').onclick = closeSheet;
+};
 $('#repeat').onclick = () => {
   if (!state.sound) setSound(true);
   else session?.repeat();
@@ -214,7 +253,6 @@ function celebrateAll() {
   $('#prize .go').focus({preventScroll:true});
 }
 /* A single native dialog manages focus, keyboard cancellation and scrolling. */
-let gateTimer;
 function clearGate() {
   clearTimeout(gateTimer);
   $('#hold-button')?.classList.remove('holding');
@@ -226,6 +264,7 @@ function dialog(title, html, kind = '', focus = '') {
   $('#sheet-title').textContent = title;
   sheetBody.innerHTML = html;
   if (!sheet.open) sheet.showModal();
+  syncPlayback();
   sheet.scrollTop = 0;
   (focus ? $(focus, sheet) : $('#close-sheet'))?.focus({preventScroll:true});
 }
@@ -233,6 +272,7 @@ function closeSheet() {
   clearGate();
   hush();
   sheet.close();
+  syncPlayback();
 }
 $('#close-sheet').onclick = closeSheet;
 sheet.addEventListener('cancel', () => { clearGate(); hush(); });
@@ -272,7 +312,7 @@ function showLands() {
     const locked = !stopOpen(land.index,0);
     return `<button data-land-id="${land.index}" class="land-row" aria-current="${landIndex === land.index}">
       <span>${land.index + 1}</span><b>${land.name}</b>
-      <span>${locked ? icon('lock') : icon('star') + done + ' / ' + land.stops.length}</span>
+      <span>${locked ? icon('lock') + '<span class="sr-only">Locked</span>' : icon('star') + done + ' / ' + land.stops.length}</span>
     </button>`;
   }).join('')}</div>`, 'compact');
   $$('[data-land-id]').forEach(el => { el.onclick = () => showMap(Number(el.dataset.landId)); });
@@ -281,7 +321,7 @@ function showGames() {
   const known = collected();
   dialog('Pick a game', `<p>Practise ${known.length ? 'the characters in your book' : 'the first four characters'}. Your place on the trail stays the same.</p>
     <div class="game-list">${Object.entries(GAMES).map(([id,game]) =>
-      `<button data-game="${id}" aria-label="${game.title}">${sprite(id)}<b>${game.title}</b><small>${game.hint}</small></button>`
+      `<button data-game="${id}">${sprite(id)}<b>${game.title}</b><small>${game.hint}</small></button>`
     ).join('')}</div>`, 'games-sheet');
   $$('[data-game]').forEach(button => {
     button.onclick = () => {
@@ -391,9 +431,13 @@ function selectPlayer(index) {
   if (!$('#map').hidden) showMap(Math.max(0,nextLand()));
 }
 
+function motionControl() {
+  return `<button id="motion-setting" data-act="motion" aria-pressed="false">${icon('motion')} Motion <b></b></button>`;
+}
 function settings() {
   dialog('Settings', `<div class="settings-list">
     <button id="audio-setting">${icon(state.sound ? 'sound':'mute')} Sound <b>${state.sound ? 'On':'Off'}</b></button>
+    ${motionControl()}
     <button data-act="players">${face(player().face)} Players ${icon('right')}</button>
     <button id="grown-button">${icon('lock')} Grown-ups ${icon('right')}</button>
     <a href="https://la-bells24.github.io/huroof-safari/">${icon('home')} Play Arabic letters ${icon('right')}</a>
@@ -428,11 +472,16 @@ window.addEventListener('blur',clearGate);
 function grownUps() {
   const known = collected();
   const strong = known.filter(item => skill(item) >= 3);
-  dialog('For grown-ups', `<p><bdi>${escaped(playerName(player()))}</bdi> found ${known.length} of ${HANZI.length} characters. ${strong.length} are familiar.</p>
-    <div class="skills">${HANZI.map(item =>
-      `<span class="${strong.includes(item) ? 'familiar' : known.includes(item) ? 'learning' : ''}" title="${item.pinyin} · ${item.meaning}">${glyph(item)}</span>`
-    ).join('')}</div>
-    <p class="note">Green means familiar. Gold means still practising. White means the lantern is waiting.</p>
+  dialog('For grown-ups', `<p><bdi>${escaped(playerName(player()))}</bdi> found ${known.length} of ${HANZI.length} characters. ${strong.length} ${strong.length === 1 ? 'is' : 'are'} familiar.</p>
+    <div class="skills">${HANZI.map(item => {
+      const familiar = strong.includes(item), learning = known.includes(item);
+      const status = familiar ? 'Familiar' : learning ? 'Practising' : 'Waiting';
+      return `<span class="${familiar ? 'familiar' : learning ? 'learning' : ''}" title="${item.pinyin} · ${item.meaning} · ${status}">
+        ${glyph(item)}<span class="sr-only">${item.pinyin}, ${item.meaning}. ${status}.</span>
+        ${familiar ? icon('check') : learning ? '<i aria-hidden="true"></i>' : ''}
+      </span>`;
+    }).join('')}</div>
+    <p class="note">A tick means familiar. A dot means still practising. An empty corner means the lantern is waiting.</p>
     <label class="switch"><input id="all-open" type="checkbox" ${player().allOpen ? 'checked' : ''}> Open every stop for this player</label>
     <div class="actions">
       <button class="soft danger" id="reset-button">Start over</button>
@@ -478,6 +527,11 @@ document.addEventListener('click', event => {
   const actions = {
     players:showPlayers, settings, games:showGames, story:showStory, book:showBook, closet:showCloset,
     sound:() => setSound(!state.sound), map:() => showMap(),
+    motion:() => {
+      state.motion = !state.motion;
+      storeGame();
+      syncPlayback();
+    },
     home:() => { setScreen('home'); drawControls(); $('#start').focus(); }
   };
   actions[button.dataset.act]?.();

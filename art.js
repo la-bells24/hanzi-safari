@@ -3,6 +3,8 @@
 // Toolbar icons are local SVG, so the symbols have the same weight on every device.
 const ICONS = {
   play: '<path d="M6 4.8q0-3.7 3.3-1.8l13 7.5q2.9 1.6 0 3.3L9.3 21.2Q6 23 6 19.2Z" fill="currentColor"/>',
+  pause: '<path d="M8 5v14M16 5v14" stroke-width="4"/>',
+  motion: '<path d="M3 8h5m-7 4h5m-3 4h5"/><circle cx="15" cy="12" r="7"/>',
   sound: '<path d="M3 8h3l4.5-4.1Q13 2 13 5v14q0 3-2.5 1.1L6 16H3q-2 0-2-2v-4q0-2 2-2" fill="currentColor"/><path d="M16 8.5q3.5 3.5 0 7M19 5q7 7 0 14"/>',
   mute: '<path d="M3 8h3l4.5-4.1Q13 2 13 5v14q0 3-2.5 1.1L6 16H3q-2 0-2-2v-4q0-2 2-2" fill="currentColor"/><path d="m16 9 6 6m0-6-6 6"/>',
   settings: '<g fill="currentColor" stroke="none"><path fill-rule="evenodd" d="m10 1 4 0 .8 2.3 1.7.7L19 3l2.6 2.9-1 2.3.7 1.5 2.2 1v3.2l-2.3 1-.7 1.6 1 2.2-2.8 2.7-2.2-1-1.9.7-.8 2.3H10l-.9-2.3-1.7-.7-2.3 1-2.7-2.7 1-2.3-.7-1.6-2.2-1v-3.6l2.3-.9.7-1.5L2.4 5.6 5.2 3l2.3 1 1.6-.7ZM12 8a4 4 0 1 0 0 8 4 4 0 1 0 0-8"/></g>',
@@ -36,8 +38,31 @@ const glyph = item => `<span class="hanzi" lang="zh-Hans">${item.char}</span>`;
 const pinyin = item => `<span class="pinyin" lang="zh-Latn">${item.pinyin}</span>`;
 const ink = item => `<svg class="ink" aria-hidden="true" viewBox="0 0 1024 1024"><g transform="translate(0 900) scale(1 -1)" fill="currentColor"><path d="${STROKES[item.char].strokes.join(' ')}"/></g></svg>`;
 
+// Keep script-driven effects on the same pause and motion controls as CSS.
+const animations = new Set();
+function syncEffect(animation) {
+  const covered = document.hidden || (sheet.open && !sheet.contains(animation.effect.target));
+  if (covered) {
+    if (animation.playState === 'running') animation.pause();
+  } else if (calm() && animation.playState !== 'idle') animation.finish();
+  else if (animation.playState === 'paused') animation.play();
+}
+
+function animateEffect(element, frames, timing, done, signal) {
+  if (calm() || !element.animate) { done?.(); return; }
+  const animation = element.animate(frames, timing);
+  animations.add(animation);
+  const cancel = () => animation.cancel();
+  signal?.addEventListener('abort', cancel, {once:true});
+  animation.oncancel = animation.onfinish = event => {
+    animations.delete(animation);
+    signal?.removeEventListener('abort', cancel);
+    if (event.type === 'finish' && !signal?.aborted) done?.();
+  };
+  if (gamePaused()) syncEffect(animation);
+}
 function burst(element, total = 13) {
-  if (calm() || !element || !element.isConnected) return;
+  if (calm() || !element?.isConnected || document.hidden) return;
   const rect = element.getBoundingClientRect();
   const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
   const full = total > 20;
@@ -48,18 +73,18 @@ function burst(element, total = 13) {
     part.style.cssText = `background:${color};left:${full ? Math.random() * innerWidth : x}px;top:${full ? -20 : y}px`;
     $('#celebration').append(part);
     const dx = Math.cos(theta) * r, dy = full ? innerHeight + 60 : Math.sin(theta) * r;
-    const animation = part.animate([
+    animateEffect(part, [
       {transform:'scale(1)'},
       {transform:`translate(${dx}px,${dy}px) rotate(${360 + Math.random() * 180}deg) scale(${full ? 1 : 0})`}
-    ], { duration: full ? 1250 + Math.random()*800 : 580, easing: full ? 'ease-in' : 'ease-out' });
-    animation.onfinish = () => part.remove();
+    ], { duration: full ? 1250 + Math.random()*800 : 580, easing: full ? 'ease-in' : 'ease-out' }, () => part.remove());
   }
 }
-function pop(element, className = 'jump') {
-  if (calm()) return;
-  element.classList.remove(className);
-  void element.offsetWidth;
-  element.classList.add(className);
+function pop(element, kind = 'jump') {
+  const shake = kind === 'shake';
+  const frames = shake
+    ? ['none','translateX(-6px)','translateX(7px)','translateX(-6px)','none']
+    : ['none','translateY(-4%) rotate(4deg) scale(1.04)','none'];
+  animateEffect(element, {transform:frames}, {duration:shake ? 400 : 490, easing:'ease-out'});
 }
 // Lin's head tilts toward the brush. The three slots fit the same pose in the closet and on the trail.
 const jewelColors = ['#71b649','#ffc32a','#41bfe2','#ff7c95','#a475eb','#ff932e','#f23e33'];
@@ -136,7 +161,7 @@ function picture(item) {
 
 function learningCard(item) {
   return `<div class="learning-card">
-    <button class="lesson" data-voice="${item.id}" aria-label="Hear ${item.pinyin}, ${item.meaning}">
+    <button class="lesson" data-voice="${item.id}" aria-label="Hear ${item.char}, ${item.pinyin}, ${item.meaning}">
       <span class="writing">${glyph(item)}${pinyin(item)}</span>
       <span class="drawing">${picture(item)}<b>${item.meaning}</b></span>
       <span class="speaker">${icon('sound')}</span>

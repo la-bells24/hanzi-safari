@@ -47,7 +47,7 @@ function findVoice(language) {
 // A missing device voice must never block an answer.
 function speak(text, language = 'en', after) {
   hush();
-  const selected = state.sound && findVoice(language);
+  const selected = state.sound && !document.hidden && findVoice(language);
   if (!selected || !window.SpeechSynthesisUtterance) {
     after?.();
     return false;
@@ -106,7 +106,7 @@ function setSound(on) {
 
 // Short tactile feedback, independent of the narration and pronunciation track.
 function effect(kind) {
-  if (!effects || !state.sound || effects.state !== 'running') return;
+  if (!effects || !state.sound || document.hidden || effects.state !== 'running') return;
   const [from, to, duration] = {
     tap: [420, 720, .08], pop: [530, 1550, .115], try: [270, 158, .22],
     win: [720, 1140, .18], flip: [340, 510, .075], puff: [184, 70, .12]
@@ -125,4 +125,3 @@ function effect(kind) {
   osc.stop(now + duration + .03);
 }
 synth?.getVoices();
-document.addEventListener('visibilitychange', () => { if (document.hidden) hush(); });
