@@ -14,7 +14,7 @@ In **Feed Lin**, tap a picture or drag it to Lin. When tracing, follow the line 
 
 Tap **Pause** to take a break. Switching tabs also pauses the activity. Turn **Motion** off in Settings or while paused to skip animations. The game remembers your choice and follows your device’s reduced motion setting.
 
-Up to six players can use the same browser. Progress is saved on the device. Players who used the [original Chinese game](https://la-bells24.github.io/huroof-safari/chinese/) can continue here in the same browser.
+Up to six players can use the same browser. Progress is saved on the device. Players who used the original Chinese game can continue here in the same browser.
 
 ## Run locally
 
